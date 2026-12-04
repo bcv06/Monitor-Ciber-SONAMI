@@ -1,4 +1,6 @@
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-o70nAiXNr9laYrgfSQbDlcbzHxcOAEliSMrCG3WtN4s='; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Monitor Ciber SONAMI</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="robots" content="noindex,nofollow">
@@ -153,6 +155,9 @@ button.hrow:hover .n{text-decoration:underline}
 .list{display:flex; flex-direction:column}
 .row{display:grid; grid-template-columns:62px minmax(0,1fr) 130px; gap:12px; padding:10px 0; border-top:1px solid var(--line-2); align-items:start}
 .row:first-child{border-top:none}
+/* Modern Web Guidance (defer-rendering-heavy-content): la lista está bajo el pliegue y puede traer >1.000 filas; el navegador no las dibuja hasta que se acercan a la vista. */
+.list .row{content-visibility:auto; contain-intrinsic-size:auto none auto 140px}
+.vh{position:absolute!important; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; border:0}
 @media (max-width:640px){.row{grid-template-columns:52px minmax(0,1fr)} .row .rt{grid-column:2}}
 .gauge{display:flex; flex-direction:column; align-items:flex-start; gap:4px}
 .gauge .v{font-size:21px; font-weight:700; line-height:1; font-variant-numeric:tabular-nums}
@@ -282,6 +287,7 @@ body.v-ti .solo-todos{display:none!important}
           <span class="sort" role="group" aria-label="Ordenar"><button type="button" data-sort="peligro" aria-pressed="true">Más peligrosos</button><button type="button" data-sort="fecha" aria-pressed="false">Más recientes</button><button type="button" data-sort="plazo" aria-pressed="false">Vencen antes</button></span>
         </div>
         <div class="chips" id="chips" style="margin-bottom:8px"></div>
+        <span class="vh" role="status" aria-live="polite" id="listStatus"></span>
         <div class="list" id="list"></div>
         <div class="more" id="more"></div>
       </section>
@@ -370,11 +376,21 @@ body.v-ti .solo-todos{display:none!important}
   var NOW = new Date();
 
   function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+  // Enlaces que vienen de fuentes externas: solo http(s); un "javascript:" u otro esquema no se convierte en enlace.
+  function safeUrl(u){ try{ var x = new URL(String(u || "")); return (x.protocol === "https:" || x.protocol === "http:") ? x.href : ""; }catch(e){ return ""; } }
+  function hrefAttr(u){ var s = safeUrl(u); return s ? ' href="' + esc(s) + '" target="_blank" rel="noopener noreferrer"' : ""; }
+  var TZ = "America/Santiago";
   function d(s){ return new Date(s); }
-  function fmt(s){ var x = d(s); return isNaN(x) ? "" : x.toLocaleDateString("es-CL", {day:"2-digit", month:"short"}); }
-  function fmtL(s){ var x = d(s); return isNaN(x) ? "" : x.toLocaleString("es-CL", {day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit"}); }
-  function diasA(fechaISO){ // días hasta el fin del día del plazo (negativo = vencido)
-    var f = new Date(fechaISO + "T23:59:59-03:00"); return Math.floor((f - NOW) / 86400000);
+  function fmt(s){ var x = d(s); return isNaN(x) ? "" : x.toLocaleDateString("es-CL", {day:"2-digit", month:"short", timeZone:TZ}); }
+  function fmtL(s){ var x = d(s); return isNaN(x) ? "" : x.toLocaleString("es-CL", {day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit", timeZone:TZ}); }
+  // Fecha de hoy en Chile (AAAA-MM-DD), con horario de invierno y verano.
+  function hoyChile(){ try{ return new Intl.DateTimeFormat("en-CA", {timeZone:TZ, year:"numeric", month:"2-digit", day:"2-digit"}).format(NOW); }catch(e){ return NOW.toISOString().slice(0,10); } }
+  var HOY = hoyChile();
+  function diasA(fechaISO){ // días de calendario en Chile hasta el plazo (0 = vence hoy, negativo = vencido)
+    var f = String(fechaISO).slice(0,10);
+    try{ if(window.Temporal) return Temporal.PlainDate.from(HOY).until(Temporal.PlainDate.from(f), {largestUnit:"days"}).days; }catch(e){}
+    var a = HOY.split("-"), b = f.split("-");
+    return Math.round((Date.UTC(+b[0], b[1]-1, +b[2]) - Date.UTC(+a[0], a[1]-1, +a[2])) / 86400000);
   }
   function plazoChip(i){
     if(!i.responderAntes) return '<span class="cd ok">Seguimiento</span>';
@@ -420,7 +436,7 @@ body.v-ti .solo-todos{display:none!important}
     var venc = r.filter(function(i){ return i.responderAntes && diasA(i.responderAntes) < 0; }).length;
     $("respHint").textContent = r.length + " críticos y altos de los últimos 14 días · " + venc + " con el plazo vencido";
     $("respList").innerHTML = r.slice(0, state.rlimit).map(function(i){
-      return '<li><a class="rc ' + i.nivel + '" href="' + esc(i.url) + '" target="_blank" rel="noopener"><div class="sc">' + i.peligro + '<small>' + NIVN[i.nivel] + '</small></div><div><div class="t">' + esc(titulo(i)) + '</div><div class="m">' + plazoChip(i) + '<span>' + esc(CAT[i.cat] || i.cat) + '</span><span>' + esc(fmt(i.fecha)) + '</span></div></div></a></li>';
+      return '<li><a class="rc ' + i.nivel + '"' + hrefAttr(i.url) + '><div class="sc">' + i.peligro + '<small>' + NIVN[i.nivel] + '</small></div><div><div class="t">' + esc(titulo(i)) + '</div><div class="m">' + plazoChip(i) + '<span>' + esc(CAT[i.cat] || i.cat) + '</span><span>' + esc(fmt(i.fecha)) + '</span></div></div></a></li>';
     }).join("") || '<li class="empty">Sin hallazgos críticos ni altos en los últimos 14 días.</li>';
     $("respMore").innerHTML = r.length > state.rlimit ? '<button type="button" class="btn" id="respMoreBtn">Ver los ' + r.length + '</button>' : (state.rlimit > 12 && r.length > 12 ? '<button type="button" class="btn" id="respLessBtn">Ver menos</button>' : "");
   }
@@ -479,7 +495,7 @@ body.v-ti .solo-todos{display:none!important}
     var tot = 0, w = (i.desglose||[]).map(function(x){ tot += x[1]; return '<tr><td>' + esc(x[0]) + '</td><td class="k">' + (x[2] === "dato" ? "dato" : "estimado") + '</td><td class="p">+' + x[1] + '</td></tr>'; }).join("");
     w += '<tr class="tot"><td>Peligrosidad' + (tot > 100 ? " (tope 100)" : "") + '</td><td></td><td class="p">' + i.peligro + '</td></tr>';
     return '<article class="row ' + i.nivel + '"><div class="gauge"><span class="v">' + i.peligro + '</span><span class="bar"><span style="width:' + i.peligro + '%;background:' + NIVC[i.nivel] + '"></span></span><span class="sev ' + i.nivel + '">' + NIVN[i.nivel] + '</span></div>' +
-      '<div style="min-width:0"><div class="tt"><a href="' + esc(i.url) + '" target="_blank" rel="noopener">' + esc(t) + '</a>' + (!tr && i.idioma === "en" ? '<span class="en solo-todos" title="Fuente en inglés">EN</span>' : "") + '</div>' + (tr ? '<div class="orig solo-ti">' + esc(i.titulo) + '</div>' : "") +
+      '<div style="min-width:0"><div class="tt">' + (safeUrl(i.url) ? '<a' + hrefAttr(i.url) + '>' + esc(t) + '</a>' : esc(t)) + (!tr && i.idioma === "en" ? '<span class="en solo-todos" title="Fuente en inglés">EN</span>' : "") + '</div>' + (tr ? '<div class="orig solo-ti">' + esc(i.titulo) + '</div>' : "") +
       (resumen(i) ? '<div class="rs">' + esc(resumen(i)) + '</div>' : "") +
       (ES[i.id] && ES[i.id].r && i.resumen && ES[i.id].r !== i.resumen ? '<div class="rs tec solo-ti">' + esc(i.resumen) + '</div>' : "") +
       '<div class="mx"><span class="tag">' + esc(CAT[i.cat] || i.cat) + '</span>' + tags.join("") + '</div>' +
@@ -487,12 +503,31 @@ body.v-ti .solo-todos{display:none!important}
       '<div class="rt">' + plazoChip(i) + '<span class="d">' + esc(fmtL(i.fecha)) + '</span><span>' + esc(i.fuente) + '</span></div></article>';
   }
 
+  // Modern Web Guidance (break-up-long-tasks): las primeras filas salen al tiro y el resto se agrega por tandas
+  // de 50 ms, cediendo el hilo entre tandas para que un clic en un filtro no espere a que se armen 1.000+ filas.
+  var PRIMERAS = 60, listGen = 0;
+  function ceder(){ return (window.scheduler && typeof scheduler.yield === "function") ? scheduler.yield() : new Promise(function(r){ setTimeout(r, 0); }); }
+  async function agregarResto(rest, gen){
+    var el = $("list"), i = 0, buf = "", tope = performance.now() + 50;
+    while(i < rest.length){
+      buf += rowHtml(rest[i++]);
+      if(performance.now() >= tope || i === rest.length){
+        await ceder();
+        if(gen !== listGen) return; // ya hubo otro render (cambió un filtro): esta tanda sobra
+        el.insertAdjacentHTML("beforeend", buf); buf = ""; tope = performance.now() + 50;
+      }
+    }
+  }
+
   function renderList(sc){
     var arr = sc.slice();
     if(state.sort === "fecha") arr.sort(function(a,b){ return d(b.fecha) - d(a.fecha); });
     else if(state.sort === "plazo") arr.sort(function(a,b){ return (a.responderAntes||"9999").localeCompare(b.responderAntes||"9999") || b.peligro - a.peligro; });
     else arr.sort(function(a,b){ return b.peligro - a.peligro || d(b.fecha) - d(a.fecha); });
-    $("list").innerHTML = arr.slice(0, state.limit).map(rowHtml).join("") || '<div class="empty">Ningún hallazgo calza con los filtros. Amplía el período o limpia los filtros.</div>';
+    var vis = arr.slice(0, state.limit), gen = ++listGen;
+    $("list").innerHTML = vis.slice(0, PRIMERAS).map(rowHtml).join("") || '<div class="empty">Ningún hallazgo calza con los filtros. Amplía el período o limpia los filtros.</div>';
+    if(vis.length > PRIMERAS) agregarResto(vis.slice(PRIMERAS), gen);
+    $("listStatus").textContent = arr.length + (arr.length === 1 ? " hallazgo" : " hallazgos");
     $("more").innerHTML = arr.length > state.limit ? '<button type="button" class="btn" id="moreBtn">Mostrar los ' + (arr.length - state.limit) + ' restantes</button>' : "";
     var ch = [];
     NIV.forEach(function(n){ if(state.nivel[n]) ch.push(['nivel:' + n, NIVN[n]]); });
