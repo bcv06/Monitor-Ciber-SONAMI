@@ -1,5 +1,5 @@
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-sVznghkYFQrx6nKw9C3XWEXoArM4sV4Y2ADOfg/YUpM='; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-E4Rlf6r7TJGObWVra05GFmqK7kxHrv82Pug/OSCuZyw='; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="text-scale" content="scale">
@@ -388,7 +388,7 @@ body.v-ti .solo-todos{display:none!important}
     if(txt) return JSON.parse(txt);
     var box = $("carga"); box.hidden = false;
     try{
-      var r = await fetch("datos.json?v=3158b614a2af");
+      var r = await fetch("datos.json?v=2c22066144c8");
       if(!r.ok) throw new Error("HTTP " + r.status);
       if(r.body && r.body.getReader){
         var lector = r.body.getReader(), partes = [], recibido = 0;
